@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# rapports générés
+rapport*.html
+tendances*.html
+*.report.html

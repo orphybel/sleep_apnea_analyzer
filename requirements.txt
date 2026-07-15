@@ -1,0 +1,6 @@
+# Dépendances pour le cœur d'analyse Python (analyse.py)
+numpy>=1.24
+matplotlib>=3.6
+
+# Pour lancer les tests :  pip install pytest
+# (L'appli web web/analyseur.html ne nécessite AUCUNE installation.)

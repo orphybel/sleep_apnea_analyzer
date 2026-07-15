@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Analyseur d'apnée du sommeil</title>
+<style>
+  :root{--bg:#fafafa;--card:#fff;--bd:#e0e0e0;--tx:#1a1a1a;--mut:#666;--blue:#1565c0;--red:#c62828}
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--tx);
+    background:var(--bg);max-width:1000px;margin:0 auto;padding:24px;line-height:1.5}
+  h1{font-size:1.7em;margin-bottom:.1em}
+  h2{margin-top:1.6em;border-bottom:2px solid var(--bd);padding-bottom:.3em}
+  .disclaimer{background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:12px 16px;font-size:.92em;margin:14px 0}
+  #drop{border:3px dashed #b0bec5;border-radius:12px;padding:40px 20px;text-align:center;
+    background:var(--card);cursor:pointer;transition:.15s;margin:16px 0}
+  #drop.over{border-color:var(--blue);background:#e3f2fd}
+  #drop p{margin:.3em 0}.hint{color:var(--mut);font-size:.88em}
+  button{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:8px 16px;font-size:.95em;cursor:pointer;margin:4px}
+  button.sec{background:#eceff1;color:#333}
+  .badge{display:inline-block;color:#fff;padding:6px 18px;border-radius:20px;font-weight:600;font-size:1.1em}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:14px}
+  .card .val{font-size:1.5em;font-weight:700}.card .lbl{font-size:.82em;color:var(--mut)}
+  canvas{max-width:100%;background:var(--card);border:1px solid var(--bd);border-radius:6px;margin:8px 0}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.9em}
+  th,td{border:1px solid var(--bd);padding:6px 10px;text-align:left}th{background:#f5f5f5}
+  tr.risk{background:#ffebee}
+  .foot{color:#999;font-size:.82em;margin-top:2em}
+  .err{color:var(--red);font-weight:600}
+  #results{display:none}
+</style>
+</head>
+<body>
+<h1>Analyseur d'apnée du sommeil</h1>
+<p class="hint">Analyse locale de vos données SpO₂. Rien n'est envoyé sur Internet — tout se passe dans votre navigateur.</p>
+<div class="disclaimer">⚠️ Outil informatif à usage personnel, <strong>ce n'est pas un dispositif médical</strong>
+et il ne pose aucun diagnostic. Les valeurs (ODI, sévérité) sont des <em>approximations</em> de
+l'IAH. En cas de doute, consultez un médecin du sommeil.</div>
+
+<div id="drop">
+  <p style="font-size:1.1em"><strong>Glissez-déposez ici</strong></p>
+  <p>un <strong>CSV de l'oxymètre Viatom</strong> &nbsp;ou&nbsp; le <strong>dossier d'export Samsung Health</strong></p>
+  <p class="hint">— ou —</p>
+  <p>
+    <button id="btnFile">Choisir un fichier CSV</button>
+    <button id="btnDir" class="sec">Choisir un dossier Samsung</button>
+  </p>
+  <input id="fileInput" type="file" accept=".csv" multiple hidden>
+  <input id="dirInput" type="file" webkitdirectory directory multiple hidden>
+</div>
+<p id="msg"></p>
+
+<div id="results">
+  <div id="head"></div>
+  <div id="cards" class="grid"></div>
+  <div id="charts"></div>
+  <div id="tables"></div>
+  <p><button id="btnReset" class="sec">Analyser d'autres données</button></p>
+</div>
+
+<p class="foot">sleep_apnea_analyzer — fonctionne hors-ligne. Les mêmes calculs sont
+disponibles en Python (voir le dépôt).</p>
+
+<script>
+/* =========================================================================
+   Constantes / seuils — IDENTIQUES à apnea/analysis.py (source de vérité).
+   ========================================================================= */
+const SPO2_MIN_VALID=50, SPO2_MAX_VALID=100, PULSE_MIN_VALID=25, PULSE_MAX_VALID=220;
+const BASELINE_WINDOW_S=120, DESAT_DROP_DEFAULT=3, DESAT_DROP_STRICT=4;
+const MIN_EVENT_S=10, MERGE_GAP_S=10, MAX_INTERP_GAP_S=8;
+const T90_LEVEL=90, T88_LEVEL=88, PULSE_SURGE_BPM=6, PULSE_SURGE_WINDOW_S=30;
+const ALERT_MIN_SPO2=88, ALERT_LOW_DURATION_S=600, BIN_LOW_LEVEL=90, BIN_DROP=4;
+const SEV_COLOR={normal:'#2e7d32','léger':'#f9a825','modéré':'#ef6c00','sévère':'#c62828'};
+
+/* ------------------------------- Utilitaires ---------------------------- */
+const isNum=v=>typeof v==='number'&&!isNaN(v);
+function median(arr){const a=arr.filter(isNum).slice().sort((x,y)=>x-y);
+  if(!a.length)return NaN;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;}
+function mean(arr){const a=arr.filter(isNum);return a.length?a.reduce((s,x)=>s+x,0)/a.length:NaN;}
+function fmtDur(s){s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),x=s%60;
+  if(h)return `${h} h ${String(m).padStart(2,'0')} min`;if(m)return `${m} min ${String(x).padStart(2,'0')} s`;return `${x} s`;}
+function pad(n){return String(n).padStart(2,'0');}
+function hhmm(d){return `${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+
+/* ----------------------------- Parse Viatom ----------------------------- */
+const MISSING=new Set(['- -','--','','-','N/A','na']);
+function parseTime(s){s=s.trim();
+  let m=s.match(/^(\d{2}):(\d{2}):(\d{2})\s+(\d{2})\/(\d{2})\/(\d{4})$/);
+  if(m)return new Date(+m[6],+m[5]-1,+m[4],+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/);
+  if(m)return new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+m[6]);
+  m=s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if(m)return new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]);
+  const d=new Date(s);return isNaN(d)?null:d;}
+function parseVal(s){s=(s||'').trim();if(MISSING.has(s))return NaN;
+  const v=parseFloat(s.replace(',','.'));return isNaN(v)?NaN:v;}
+function looksViatom(text){const first=(text.split(/\r?\n/,1)[0]||'').toLowerCase();
+  if(first.includes('com.samsung'))return false;
+  return (first.split(',').length===3)&&/oxyg|spo2|pouls|pulse|temps|time/.test(first);}
+function parseViatom(text){
+  const lines=text.split(/\r?\n/);const times=[],spo2=[],pulse=[];
+  for(let i=1;i<lines.length;i++){const row=lines[i].split(',');if(row.length<2)continue;
+    const t=parseTime(row[0]);if(!t)continue;
+    times.push(t);spo2.push(parseVal(row[1]));pulse.push(row.length>2?parseVal(row[2]):NaN);}
+  if(!times.length)throw new Error('Aucune donnée exploitable dans le CSV.');
+  const t0=times[0].getTime();const time_s=times.map(t=>(t.getTime()-t0)/1000);
+  const diffs=[];for(let i=1;i<time_s.length;i++)diffs.push(time_s[i]-time_s[i-1]);
+  const fs=median(diffs)||4;
+  return {time_s,spo2,pulse,start:times[0],source:'Viatom',fs};}
+
+/* ------------------------------- Analyse -------------------------------- */
+function clean(v,lo,hi){return v.map(x=>(x<lo||x>hi||isNaN(x))?NaN:x);}
+function resample(wf){
+  const t=wf.time_s;let spo2=clean(wf.spo2,SPO2_MIN_VALID,SPO2_MAX_VALID);
+  let pulse=wf.pulse?clean(wf.pulse,PULSE_MIN_VALID,PULSE_MAX_VALID):t.map(()=>NaN);
+  if(t.length<2)return {tg:t.slice(),sg:spo2.slice(),pg:pulse.slice(),mask:spo2.map(isNum)};
+  const t0=t[0],tN=t[t.length-1];const N=Math.floor(tN-t0)+1;
+  const tg=new Array(N),sg=new Array(N),pg=new Array(N);
+  const validIdx=[];for(let i=0;i<spo2.length;i++)if(isNum(spo2[i]))validIdx.push(i);
+  const interp=(grid,src)=>{ // interpolation linéaire sur points valides
+    let j=0;const vi=validIdx;
+    for(let k=0;k<N;k++){const x=t0+k;
+      while(j<vi.length-1&&t[vi[j+1]]<=x)j++;
+      const i0=vi[j],i1=vi[Math.min(j+1,vi.length-1)];
+      if(t[i1]===t[i0]){grid[k]=src[i0];}
+      else{const f=(x-t[i0])/(t[i1]-t[i0]);grid[k]=src[i0]+f*(src[i1]-src[i0]);}}
+  };
+  if(validIdx.length){interp(sg,spo2);interp(pg,pulse);}else{sg.fill(NaN);pg.fill(NaN);}
+  for(let k=0;k<N;k++)tg[k]=t0+k;
+  // invalider les gros trous + avant/après mesures valides
+  if(validIdx.length){const first=t[validIdx[0]],last=t[validIdx[validIdx.length-1]];
+    for(let k=0;k<N;k++){const x=tg[k];if(x<first||x>last){sg[k]=NaN;pg[k]=NaN;}}
+    for(let m=0;m<validIdx.length-1;m++){const a=t[validIdx[m]],b=t[validIdx[m+1]];
+      if(b-a>MAX_INTERP_GAP_S)for(let k=0;k<N;k++)if(tg[k]>a&&tg[k]<b){sg[k]=NaN;pg[k]=NaN;}}}
+  for(let k=0;k<N;k++)if(!(pg[k]>0))pg[k]=NaN;
+  const mask=sg.map(isNum);return {tg,sg,pg,mask};}
+function rollingBaseline(sg,window_s){
+  const w=Math.max(1,Math.round(window_s));const n=sg.length;const b=new Array(n).fill(NaN);
+  for(let i=0;i<n;i++){const a=Math.max(0,i-w+1);const m=median(sg.slice(a,i+1));
+    b[i]=isNum(m)?Math.min(100,m):NaN;}return b;}
+function detectDesat(tg,sg,base,drop){
+  const n=sg.length;const below=new Array(n);
+  for(let i=0;i<n;i++)below[i]=isNum(sg[i])&&sg[i]<=(base[i]-drop);
+  const runs=[];let i=0;
+  while(i<n){if(below[i]){let j=i;while(j+1<n&&below[j+1])j++;runs.push([i,j]);i=j+1;}else i++;}
+  const merged=[];for(const r of runs){
+    if(merged.length&&(tg[r[0]]-tg[merged[merged.length-1][1]])<MERGE_GAP_S)merged[merged.length-1][1]=r[1];
+    else merged.push(r.slice());}
+  const events=[];
+  for(const [a,b] of merged){const dur=tg[b]-tg[a];if(dur<MIN_EVENT_S)continue;
+    let ni=a,nv=Infinity;for(let k=a;k<=b;k++)if(isNum(sg[k])&&sg[k]<nv){nv=sg[k];ni=k;}
+    events.push({start_s:tg[a],nadir_s:tg[ni],end_s:tg[b],baseline:base[a],nadir:sg[ni],
+      duration_s:dur,drop:base[a]-sg[ni]});}
+  return events;}
+function pulseSurges(tg,pg,events){
+  if(!pg||pg.every(x=>!isNum(x)))return 0;let s=0;
+  for(const ev of events){const i0=tg.findIndex(x=>x>=ev.nadir_s);
+    if(i0<0)continue;const i1=tg.findIndex(x=>x>=ev.nadir_s+PULSE_SURGE_WINDOW_S);
+    const pre=pg.slice(Math.max(0,i0-5),i0+1).filter(isNum);
+    const post=pg.slice(i0,(i1<0?pg.length:i1)+1).filter(isNum);
+    if(pre.length&&post.length&&(Math.max(...post)-Math.min(...pre))>=PULSE_SURGE_BPM)s++;}
+  return s;}
+function severity(odi){return odi<5?'normal':odi<15?'léger':odi<30?'modéré':'sévère';}
+function timeBelow(sg,level){return sg.filter(x=>isNum(x)&&x<level).length;}
+function analyze(wf){
+  const {tg,sg,pg,mask}=resample(wf);const base=rollingBaseline(sg,BASELINE_WINDOW_S);
+  const validSpo2=sg.filter(isNum);
+  const hoursValid=mask.filter(Boolean).length/3600;
+  const hoursTotal=tg.length>1?(tg[tg.length-1]-tg[0])/3600:0;
+  const ev3=detectDesat(tg,sg,base,DESAT_DROP_DEFAULT);
+  const ev4=detectDesat(tg,sg,base,DESAT_DROP_STRICT);
+  const odi3=hoursValid>0?ev3.length/hoursValid:0;
+  const odi4=hoursValid>0?ev4.length/hoursValid:0;
+  const pulseValid=pg.filter(isNum);
+  return {hoursValid,hoursTotal,
+    spo2Mean:mean(validSpo2),spo2Min:validSpo2.length?Math.min(...validSpo2):NaN,
+    t90:hoursValid>0?100*timeBelow(sg,T90_LEVEL)/(hoursValid*3600):0,
+    t88:hoursValid>0?100*timeBelow(sg,T88_LEVEL)/(hoursValid*3600):0,
+    odi3,odi4,n3:ev3.length,n4:ev4.length,
+    longest:ev3.reduce((m,e)=>Math.max(m,e.duration_s),0),
+    pulseMean:mean(pulseValid),pulseSurges:pulseSurges(tg,pg,ev3),
+    ev3,ev4,tg,sg,pg,base,severity:severity(odi3)};}
+
+/* --------------------------- Parse Samsung ------------------------------ */
+function parseSamsungCSV(text){ // gère la ligne de métadonnées + virgule finale
+  const lines=text.split(/\r?\n/).filter(l=>l.length);if(lines.length<2)return [];
+  const header=lines[1].split(',');const out=[];
+  for(let i=2;i<lines.length;i++){const row=lines[i].split(',');
+    if(!row.some(c=>c.trim()))continue;const d={};
+    for(let j=0;j<header.length;j++)d[header[j]]=row[j]!==undefined?row[j]:'';out.push(d);}
+  return out;}
+function col(d,suffix){if(suffix in d)return d[suffix];
+  for(const k in d)if(k===suffix||k.endsWith('.'+suffix))return d[k];return undefined;}
+function sdt(s){s=(s||'').trim();const m=s.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+  return m?new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]):null;}
+function tof(s){s=(s||'').trim();if(!s)return null;const v=parseFloat(s);return isNaN(v)?null:v;}
+function loadBins(jsonText){let data;try{data=JSON.parse(jsonText);}catch(e){return null;}
+  const bins=[];for(const e of data){if(!e||!('spo2' in e))continue;
+    bins.push({start:new Date(e.start_time),end:new Date(e.end_time),
+      spo2:+e.spo2,spo2_min:+(e.spo2_min??e.spo2),spo2_max:+(e.spo2_max??e.spo2),
+      irregular:!!e.isIrregular});}
+  bins.sort((a,b)=>a.start-b.start);return bins;}
+
+/* --------------------------- Tendances Samsung -------------------------- */
+function analyzeTrends(nights){
+  const stats=nights.map(n=>{const reasons=[];
+    if(n.spo2_min!=null&&n.spo2_min<=ALERT_MIN_SPO2)reasons.push(`SpO₂ min ${n.spo2_min.toFixed(0)} %`);
+    if(n.low_duration_s!=null&&n.low_duration_s>=ALERT_LOW_DURATION_S)reasons.push(`${(n.low_duration_s/60).toFixed(0)} min en désaturation`);
+    let low=0,total=0;if(n.bins){total=n.bins.length;
+      for(const b of n.bins)if(b.spo2_min<=BIN_LOW_LEVEL||(b.spo2-b.spo2_min)>=BIN_DROP)low++;}
+    return {night:n,at_risk:reasons.length>0,reasons,low_bins:low,total_bins:total};});
+  const mins=nights.map(n=>n.spo2_min).filter(isNum);
+  const lows=nights.map(n=>n.low_duration_s).filter(isNum);
+  const rrs=nights.map(n=>n.resp_rate).filter(isNum);
+  return {stats,n:nights.length,nRisk:stats.filter(s=>s.at_risk).length,
+    meanMin:mean(mins),worstMin:mins.length?Math.min(...mins):NaN,
+    meanLow:mean(lows),meanRR:mean(rrs)};}
+
+/* ------------------------------- Rendu ---------------------------------- */
+const $=id=>document.getElementById(id);
+function card(val,lbl){return `<div class="card"><div class="val">${val}</div><div class="lbl">${lbl}</div></div>`;}
+function f(x,u='',nd=1){return isNum(x)?x.toFixed(nd)+u:'—';}
+
+function mkCanvas(w,h){const c=document.createElement('canvas');
+  const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;
+  c.style.width=w+'px';c.style.height=h+'px';const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
+  return {c,ctx,w,h};}
+function axes(ctx,w,h,pad,ymin,ymax,ylabel){
+  ctx.strokeStyle='#ccc';ctx.fillStyle='#666';ctx.font='11px sans-serif';ctx.lineWidth=1;
+  ctx.strokeRect(pad.l,pad.t,w-pad.l-pad.r,h-pad.t-pad.b);
+  const nY=5;for(let i=0;i<=nY;i++){const y=pad.t+(h-pad.t-pad.b)*i/nY;
+    const val=ymax-(ymax-ymin)*i/nY;ctx.strokeStyle='#eee';
+    ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(w-pad.r,y);ctx.stroke();
+    ctx.fillStyle='#888';ctx.fillText(val.toFixed(0),4,y+3);}
+  if(ylabel){ctx.save();ctx.translate(12,h/2);ctx.rotate(-Math.PI/2);
+    ctx.textAlign='center';ctx.fillText(ylabel,0,0);ctx.restore();}}
+function X(i,n,w,pad){return pad.l+(w-pad.l-pad.r)*(n<=1?0:i/(n-1));}
+function Y(v,ymin,ymax,h,pad){return pad.t+(h-pad.t-pad.b)*(1-(v-ymin)/(ymax-ymin));}
+
+function chartSpo2(res){
+  const {c,ctx,w,h}=mkCanvas(940,220);const pad={l:34,r:10,t:10,b:22};
+  const ymin=Math.max(60,Math.min(...res.sg.filter(isNum))-4),ymax=100;
+  axes(ctx,w,h,pad,ymin,ymax,'SpO₂ %');const n=res.sg.length;
+  // événements ombrés
+  ctx.fillStyle='rgba(239,154,154,.4)';
+  for(const ev of res.ev3){const x0=X((ev.start_s-res.tg[0]),res.tg[res.tg.length-1]-res.tg[0]+1,w,pad);
+    const x1=X((ev.end_s-res.tg[0]),res.tg[res.tg.length-1]-res.tg[0]+1,w,pad);
+    ctx.fillRect(x0,pad.t,Math.max(1,x1-x0),h-pad.t-pad.b);}
+  // ligne 90%
+  ctx.strokeStyle='#c62828';ctx.setLineDash([4,3]);ctx.beginPath();
+  const y90=Y(90,ymin,ymax,h,pad);ctx.moveTo(pad.l,y90);ctx.lineTo(w-pad.r,y90);ctx.stroke();ctx.setLineDash([]);
+  // baseline
+  ctx.strokeStyle='#90a4ae';ctx.lineWidth=1;ctx.beginPath();let started=false;
+  for(let i=0;i<n;i++){if(!isNum(res.base[i])){started=false;continue;}
+    const x=X(i,n,w,pad),y=Y(res.base[i],ymin,ymax,h,pad);
+    if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}ctx.stroke();
+  // SpO2
+  ctx.strokeStyle='#1565c0';ctx.lineWidth=1.2;ctx.beginPath();started=false;
+  for(let i=0;i<n;i++){if(!isNum(res.sg[i])){started=false;continue;}
+    const x=X(i,n,w,pad),y=Y(res.sg[i],ymin,ymax,h,pad);
+    if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}ctx.stroke();
+  return c;}
+function chartPulse(res){
+  if(res.pg.every(x=>!isNum(x)))return null;
+  const {c,ctx,w,h}=mkCanvas(940,140);const pad={l:34,r:10,t:10,b:22};
+  const pv=res.pg.filter(isNum);const ymin=Math.max(30,Math.min(...pv)-5),ymax=Math.max(...pv)+5;
+  axes(ctx,w,h,pad,ymin,ymax,'Pouls');const n=res.pg.length;
+  ctx.strokeStyle='#6a1b9a';ctx.lineWidth=1;ctx.beginPath();let started=false;
+  for(let i=0;i<n;i++){if(!isNum(res.pg[i])){started=false;continue;}
+    const x=X(i,n,w,pad),y=Y(res.pg[i],ymin,ymax,h,pad);
+    if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}ctx.stroke();
+  return c;}
+function chartBars(labels,values,color,ylabel,thresholdLine,colors){
+  const {c,ctx,w,h}=mkCanvas(940,200);const pad={l:34,r:10,t:10,b:34};
+  const ymax=Math.max(...values,thresholdLine||0)*1.1||1;const ymin=0;
+  axes(ctx,w,h,pad,ymin,ymax,ylabel);const n=values.length;
+  const bw=(w-pad.l-pad.r)/n*0.7;
+  for(let i=0;i<n;i++){const x=pad.l+(w-pad.l-pad.r)*(i+0.5)/n-bw/2;
+    const y=Y(values[i],ymin,ymax,h,pad);ctx.fillStyle=colors?colors[i]:color;
+    ctx.fillRect(x,y,bw,h-pad.b-y);}
+  if(thresholdLine){ctx.strokeStyle='#c62828';ctx.setLineDash([4,3]);ctx.beginPath();
+    const yt=Y(thresholdLine,ymin,ymax,h,pad);ctx.moveTo(pad.l,yt);ctx.lineTo(w-pad.r,yt);ctx.stroke();ctx.setLineDash([]);}
+  ctx.fillStyle='#888';ctx.font='9px sans-serif';ctx.textAlign='center';
+  const step=Math.ceil(n/12);for(let i=0;i<n;i+=step){
+    const x=pad.l+(w-pad.l-pad.r)*(i+0.5)/n;ctx.fillText(labels[i],x,h-8);}
+  ctx.textAlign='left';return c;}
+function chartBins(bins){
+  const {c,ctx,w,h}=mkCanvas(940,200);const pad={l:34,r:10,t:10,b:22};
+  axes(ctx,w,h,pad,70,100,'SpO₂ %');const n=bins.length;
+  // bande min-max
+  ctx.fillStyle='rgba(144,202,249,.45)';ctx.beginPath();
+  for(let i=0;i<n;i++){const x=X(i,n,w,pad),y=Y(bins[i].spo2_max,70,100,h,pad);
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+  for(let i=n-1;i>=0;i--){const x=X(i,n,w,pad),y=Y(bins[i].spo2_min,70,100,h,pad);ctx.lineTo(x,y);}
+  ctx.closePath();ctx.fill();
+  // moyenne
+  ctx.strokeStyle='#1565c0';ctx.lineWidth=1.4;ctx.beginPath();
+  for(let i=0;i<n;i++){const x=X(i,n,w,pad),y=Y(bins[i].spo2,70,100,h,pad);
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();
+  ctx.strokeStyle='#c62828';ctx.setLineDash([4,3]);ctx.beginPath();
+  const y90=Y(90,70,100,h,pad);ctx.moveTo(pad.l,y90);ctx.lineTo(w-pad.r,y90);ctx.stroke();ctx.setLineDash([]);
+  return c;}
+
+function showViatom(wf){
+  const res=analyze(wf);const color=SEV_COLOR[res.severity];
+  $('head').innerHTML=`<h2>Analyse — oxymètre Viatom</h2>
+    <p>Début : <strong>${wf.start.toLocaleString('fr-FR')}</strong> · durée ${f(res.hoursTotal,' h')}
+    (dont ${f(res.hoursValid,' h')} exploitables)</p>`;
+  $('cards').innerHTML=[
+    card(`<span style="color:${color}">${res.severity.toUpperCase()}</span>`,'Sévérité estimée'),
+    card(f(res.odi3),'ODI-3 % (/h)'),card(f(res.odi4),'ODI-4 % (/h)'),
+    card(f(res.spo2Min,' %',0),'SpO₂ minimale'),card(f(res.spo2Mean,' %'),'SpO₂ moyenne'),
+    card(f(res.t90,' %'),'Temps < 90 %'),card(res.n3,'Désaturations ≥3 %'),
+    card(fmtDur(res.longest),'Plus longue désat.'),card(f(res.pulseMean,' bpm',0),'Pouls moyen'),
+    card(res.pulseSurges,'Accélérations pouls')].join('');
+  const charts=$('charts');charts.innerHTML='<h2>Courbe de la nuit</h2>';
+  charts.appendChild(chartSpo2(res));const cp=chartPulse(res);if(cp)charts.appendChild(cp);
+  // top désaturations
+  const top=res.ev3.slice().sort((a,b)=>b.drop-a.drop).slice(0,8);
+  let rows='';for(const ev of top){const t=new Date(wf.start.getTime()+ev.nadir_s*1000);
+    rows+=`<tr><td>${t.toLocaleTimeString('fr-FR')}</td><td>${ev.nadir.toFixed(0)} %</td>
+      <td>−${ev.drop.toFixed(0)} %</td><td>${fmtDur(ev.duration_s)}</td></tr>`;}
+  $('tables').innerHTML=rows?`<h2>Principales désaturations</h2><table>
+    <tr><th>Heure (nadir)</th><th>SpO₂ min</th><th>Chute</th><th>Durée</th></tr>${rows}</table>`:'';
+  reveal();}
+function showSamsung(nights){
+  const tr=analyzeTrends(nights);
+  $('head').innerHTML=`<h2>Tendances — Samsung Health</h2>
+    <p>Analyse de <strong>${tr.n} nuits</strong>.</p>
+    <div class="disclaimer">La montre fournit des résumés par nuit et une SpO₂ agrégée par
+    tranches de ~10 min : idéale pour les <em>tendances</em>, moins précise qu'un oxymètre.</div>`;
+  $('cards').innerHTML=[
+    card(tr.n,'Nuits analysées'),card(tr.nRisk,'Nuits à risque'),
+    card(f(tr.worstMin,' %',0),'SpO₂ min la + basse'),card(f(tr.meanMin,' %',0),'SpO₂ min moyenne'),
+    card(isNum(tr.meanLow)?f(tr.meanLow/60,' min',0):'—','Durée basse moy./nuit'),
+    card(f(tr.meanRR,'/min'),'Fréq. resp. moy.')].join('');
+  const charts=$('charts');charts.innerHTML=`<h2>Tendance sur ${tr.n} nuits</h2>`;
+  const withMin=tr.stats.filter(s=>isNum(s.night.spo2_min));
+  charts.appendChild(chartBars(withMin.map(s=>`${pad(s.night.start.getDate())}/${pad(s.night.start.getMonth()+1)}`),
+    withMin.map(s=>s.night.spo2_min),'#1565c0','SpO₂ min %',88,
+    withMin.map(s=>s.at_risk?'#c62828':'#1565c0')));
+  const withLow=tr.stats.filter(s=>isNum(s.night.low_duration_s));
+  if(withLow.length){const t=document.createElement('p');t.innerHTML='<strong>Temps en désaturation par nuit</strong>';charts.appendChild(t);
+    charts.appendChild(chartBars(withLow.map(s=>`${pad(s.night.start.getDate())}/${pad(s.night.start.getMonth()+1)}`),
+      withLow.map(s=>s.night.low_duration_s/60),'#ef6c00','min'));}
+  // zoom bins de la pire nuit
+  const withBins=tr.stats.filter(s=>s.night.bins&&s.night.bins.length);
+  if(withBins.length){const worst=withBins.reduce((a,b)=>(a.night.spo2_min??100)<(b.night.spo2_min??100)?a:b);
+    const h=document.createElement('div');
+    h.innerHTML=`<h2>Zoom sur une nuit (${worst.night.start.toLocaleDateString('fr-FR')})</h2>
+      <p class="err">Approximatif : SpO₂ agrégée par ~10 min → ne permet pas de compter les apnées individuelles.</p>`;
+    charts.appendChild(h);charts.appendChild(chartBins(worst.night.bins));}
+  // table nuits à risque
+  let rows='';for(const s of tr.stats){if(!s.at_risk)continue;const n=s.night;
+    rows+=`<tr class="risk"><td>${n.start.toLocaleDateString('fr-FR')}</td>
+      <td>${f(n.spo2_min,' %',0)}</td><td>${isNum(n.low_duration_s)?f(n.low_duration_s/60,' min',0):'—'}</td>
+      <td>${s.reasons.join('; ')}</td></tr>`;}
+  $('tables').innerHTML=rows?`<h2>Nuits à risque</h2><table><tr><th>Nuit</th><th>SpO₂ min</th>
+    <th>Durée basse</th><th>Motif</th></tr>${rows}</table>`:'<h2>Nuits à risque</h2><p>Aucune nuit au-dessus des seuils. ✅</p>';
+  reveal();}
+function reveal(){$('results').style.display='block';$('drop').style.display='none';$('msg').textContent='';
+  window.scrollTo({top:0,behavior:'smooth'});}
+
+/* --------------------------- Lecture fichiers --------------------------- */
+function readText(file){return new Promise((res,rej)=>{const r=new FileReader();
+  r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(file);});}
+async function handleFiles(files){
+  $('msg').className='';$('msg').textContent='Lecture en cours…';
+  try{
+    files=[...files];
+    // 1) fichier(s) Samsung ?
+    const oxy=files.find(f=>/tracker\.oxygen_saturation.*\.csv$/i.test(f.name));
+    if(oxy){await handleSamsung(files);return;}
+    // 2) CSV Viatom ?
+    const csv=files.find(f=>/\.csv$/i.test(f.name));
+    if(csv){const text=await readText(csv);
+      if(looksViatom(text)){showViatom(parseViatom(text));return;}
+      if(text.includes('com.samsung')){await handleSamsung(files);return;}
+      showViatom(parseViatom(text));return;}
+    throw new Error('Aucun fichier reconnu (CSV Viatom ou export Samsung).');
+  }catch(e){$('msg').className='err';$('msg').textContent='Erreur : '+e.message;}
+}
+async function handleSamsung(files){
+  const oxyFiles=files.filter(f=>/tracker\.oxygen_saturation.*\.csv$/i.test(f.name));
+  const respFiles=files.filter(f=>/respiratory_rate.*\.csv$/i.test(f.name));
+  const jsonFiles=files.filter(f=>/binning.*\.json$/i.test(f.name));
+  if(!oxyFiles.length)throw new Error("Fichier 'tracker.oxygen_saturation' introuvable dans la sélection.");
+  // resp rate par start_time
+  const resp={};for(const rf of respFiles){for(const d of parseSamsungCSV(await readText(rf))){
+    const st=sdt(col(d,'start_time')),av=tof(col(d,'average'));if(st&&av!=null)resp[st.getTime()]=av;}}
+  // index des JSON par uuid (préfixe du nom de fichier)
+  const jsonByUuid={};for(const jf of jsonFiles){const m=jf.name.match(/^([0-9a-f-]{36})/i);
+    if(m)jsonByUuid[m[1]]=jf;}
+  const nights=[];
+  for(const of of oxyFiles){for(const d of parseSamsungCSV(await readText(of))){
+    const start=sdt(col(d,'start_time')),end=sdt(col(d,'end_time'));if(!start||!end)continue;
+    const tag=tof(col(d,'tag_id'));const binning=col(d,'binning');
+    if(!(tag===31301||(binning&&binning.trim())))continue;
+    const uuid=(col(d,'datauuid')||'').trim();let bins=null;
+    const jf=jsonByUuid[uuid]||(binning?jsonFiles.find(f=>f.name===binning.trim()):null);
+    if(jf)bins=loadBins(await readText(jf));
+    let rr=resp[start.getTime()];if(rr==null)for(const k in resp)
+      if(Math.abs(+k-start.getTime())<3600000){rr=resp[k];break;}
+    nights.push({start,end,date:start,spo2_mean:tof(col(d,'spo2')),spo2_min:tof(col(d,'min')),
+      spo2_max:tof(col(d,'max')),low_duration_s:tof(col(d,'low_duration')),
+      coverage:tof(col(d,'coverage_rate')),resp_rate:rr??null,tag_id:tag,bins});}}
+  if(!nights.length)throw new Error('Aucune nuit exploitable trouvée.');
+  nights.sort((a,b)=>a.start-b.start);showSamsung(nights);
+}
+
+/* ------------------------------- UI events ------------------------------ */
+const drop=$('drop');
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',ev=>{const items=ev.dataTransfer.files;if(items.length)handleFiles(items);});
+$('btnFile').addEventListener('click',()=>$('fileInput').click());
+$('btnDir').addEventListener('click',()=>$('dirInput').click());
+$('fileInput').addEventListener('change',e=>handleFiles(e.target.files));
+$('dirInput').addEventListener('change',e=>handleFiles(e.target.files));
+$('btnReset').addEventListener('click',()=>{$('results').style.display='none';
+  $('drop').style.display='block';$('fileInput').value='';$('dirInput').value='';});
+</script>
+</body>
+</html>
