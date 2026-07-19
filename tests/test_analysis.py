@@ -43,6 +43,18 @@ def test_nuit_calme_zero_evenement():
     assert res.spo2_min >= 94
 
 
+def test_estimation_apnees():
+    res = analyze(make_night(n_events=40))
+    # estimation haute = toutes les désaturations ; basse = corroborées par le pouls
+    assert res.apnees_possibles == res.n_events3 == 40 or abs(res.apnees_possibles - 40) <= 2
+    assert res.apnees_corroborees == res.pulse_surges
+    assert 0 < res.apnees_corroborees <= res.apnees_possibles
+    assert res.apnees_par_heure == res.odi3
+    # les événements corroborés sont bien marqués
+    marques = sum(1 for e in res.events3 if e.pulse_surge)
+    assert marques == res.apnees_corroborees
+
+
 def test_metriques_coherentes():
     res = analyze(make_night(n_events=40))
     assert 50 <= res.spo2_min <= 100

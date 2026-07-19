@@ -32,6 +32,10 @@ def _print_viatom_summary(res) -> None:
         return f"{x:.{nd}f}" if x == x else "—"
     print("\n=== Analyse Viatom (oxymètre) ===")
     print(f"  Durée exploitable : {f(res.hours_valid)} h")
+    print(f"  APNÉES POSSIBLES  : {res.apnees_corroborees} à {res.apnees_possibles} "
+          f"sur la nuit  ({f(res.apnees_par_heure)}/h)")
+    print(f"     ({res.apnees_corroborees} corroborées par le pouls, "
+          f"{res.apnees_possibles} désaturations au total)")
     print(f"  Sévérité estimée  : {res.severity.upper()}  (ODI-3% = {f(res.odi3)}/h)")
     print(f"  ODI-4%            : {f(res.odi4)}/h  ({res.n_events4} événements)")
     print(f"  SpO2 min / moy    : {f(res.spo2_nadir,0)} % / {f(res.spo2_mean)} %")

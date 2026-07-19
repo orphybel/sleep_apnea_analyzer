@@ -197,6 +197,11 @@ img{max-width:100%;height:auto;margin:8px 0;border-radius:6px}
 table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.9em}
 th,td{border:1px solid #e0e0e0;padding:6px 10px;text-align:left}th{background:#f5f5f5}
 tr.risk{background:#ffebee}.foot{color:#888;font-size:.82em;margin-top:2em}
+.estimate{background:#e3f2fd;border:1px solid #90caf9;border-radius:10px;padding:18px 22px;margin:16px 0;text-align:center}
+.estimate .est-lbl{font-size:.95em;color:#37474f;text-transform:uppercase;letter-spacing:.5px}
+.estimate .est-val{font-size:2.6em;font-weight:800;color:#0d47a1;line-height:1.1;margin:4px 0}
+.estimate .est-sub{font-size:1.05em;color:#333}
+.estimate .est-note{font-size:.85em;color:#555;margin-top:8px;max-width:640px;margin-left:auto;margin-right:auto}
 """
 
 
@@ -215,16 +220,29 @@ def build_viatom_report(res: AnalysisResult, wf: Waveform) -> str:
 
     cards = "".join([
         _card(f'<span style="color:{color}">{res.severity.upper()}</span>', "Sévérité estimée"),
-        _card(f(res.odi3, "", 1), "ODI-3 % (/h)"),
+        _card(f"{res.apnees_corroborees}–{res.apnees_possibles}", "Apnées possibles (nuit)"),
+        _card(f(res.apnees_par_heure, "", 1), "Apnées possibles / heure"),
         _card(f(res.odi4, "", 1), "ODI-4 % (/h)"),
         _card(f(res.spo2_nadir, " %", 0), "SpO₂ minimale"),
         _card(f(res.spo2_mean, " %", 1), "SpO₂ moyenne"),
         _card(f(res.t90_pct, " %", 1), "Temps < 90 % (T90)"),
-        _card(str(res.n_events3), "Désaturations (≥3 %)"),
+        _card(str(res.pulse_surges), "Corroborées par le pouls"),
         _card(_fmt_dur(res.longest_desat_s), "Plus longue désaturation"),
         _card(f(res.pulse_mean, " bpm", 0), "Pouls moyen"),
         _card(str(res.pulse_surges), "Accélérations du pouls"),
     ])
+
+    # bloc « apnées possibles » (fourchette : corroborées → toutes désaturations)
+    estimate_block = f"""<div class="estimate">
+  <div class="est-lbl">Apnées / hypopnées possibles cette nuit (estimation)</div>
+  <div class="est-val">{res.apnees_corroborees} – {res.apnees_possibles}</div>
+  <div class="est-sub">soit <strong>{f(res.apnees_par_heure, '', 1)} par heure</strong>
+  (sévérité estimée : <strong style="color:{color}">{res.severity}</strong>)</div>
+  <div class="est-note">Fourchette : de {res.apnees_corroborees} événement(s)
+  <em>corroboré(s) par une accélération du pouls</em> (haute confiance) à
+  {res.apnees_possibles} désaturation(s) d'oxygène ≥ 3 % au total. Ces événements
+  approchent l'IAH mais ne le remplacent pas.</div>
+</div>"""
 
     # top désaturations
     top = sorted(res.events3, key=lambda e: e.drop, reverse=True)[:8]
@@ -232,13 +250,16 @@ def build_viatom_report(res: AnalysisResult, wf: Waveform) -> str:
     for ev in top:
         t = (wf.start + timedelta(seconds=ev.nadir_s)).strftime("%H:%M:%S") if wf.start \
             else f"{ev.nadir_s:.0f}s"
+        pouls = "♥ oui" if ev.pulse_surge else "—"
         rows += (f"<tr><td>{t}</td><td>{ev.nadir:.0f} %</td>"
-                 f"<td>−{ev.drop:.0f} %</td><td>{_fmt_dur(ev.duration_s)}</td></tr>")
+                 f"<td>−{ev.drop:.0f} %</td><td>{_fmt_dur(ev.duration_s)}</td>"
+                 f"<td>{pouls}</td></tr>")
     top_table = ""
     if rows:
         top_table = (
             "<h2>Principales désaturations</h2><table><tr><th>Heure (nadir)</th>"
-            "<th>SpO₂ min</th><th>Chute</th><th>Durée</th></tr>" + rows + "</table>")
+            "<th>SpO₂ min</th><th>Chute</th><th>Durée</th>"
+            "<th>Pouls ↑</th></tr>" + rows + "</table>")
 
     imgs = f'<h2>Courbe de la nuit</h2><img src="data:image/png;base64,{spo2_chart}">'
     if pulse_chart:
@@ -254,6 +275,7 @@ def build_viatom_report(res: AnalysisResult, wf: Waveform) -> str:
 <p>Enregistrement débuté le <strong>{start_txt}</strong> · durée
 {f(res.hours_total,' h',1)} (dont {f(res.hours_valid,' h',1)} exploitables) · source : {wf.source}</p>
 <div class="disclaimer">{DISCLAIMER}</div>
+{estimate_block}
 <h2>Synthèse</h2><div class="grid">{cards}</div>
 <p style="font-size:.9em;color:#555">L'<strong>ODI</strong> (index de désaturation en
 oxygène) compte les chutes de SpO₂ par heure. Indication : &lt;5 normal, 5–15 léger,

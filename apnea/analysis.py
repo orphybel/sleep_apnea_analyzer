@@ -44,6 +44,7 @@ class DesatEvent:
     end_s: float
     baseline: float
     nadir: float
+    pulse_surge: bool = False  # accélération du pouls détectée après le nadir
 
     @property
     def duration_s(self) -> float:
@@ -79,6 +80,22 @@ class AnalysisResult:
     baseline_grid: np.ndarray
     severity: str
     severity_index: float  # = odi3
+
+    # --- Estimation du nombre d'apnées possibles sur la nuit ------------------
+    @property
+    def apnees_possibles(self) -> int:
+        """Estimation haute : toutes les désaturations ≥3 % (apnées + hypopnées)."""
+        return self.n_events3
+
+    @property
+    def apnees_corroborees(self) -> int:
+        """Estimation prudente : désaturations confirmées par une accélération du pouls."""
+        return self.pulse_surges
+
+    @property
+    def apnees_par_heure(self) -> float:
+        """Index d'apnées possibles par heure (= ODI-3 %, proxy de l'IAH)."""
+        return self.odi3
 
 
 # --- Nettoyage ----------------------------------------------------------------
@@ -217,12 +234,13 @@ def detect_desaturations(
     return events
 
 
-def count_pulse_surges(
+def mark_pulse_surges(
     t_grid: np.ndarray,
     pulse_grid: np.ndarray,
     events: list[DesatEvent],
 ) -> int:
-    """Nombre d'événements suivis d'une accélération du pouls (proxy micro-éveil)."""
+    """Marque `ev.pulse_surge=True` pour chaque désaturation suivie d'une
+    accélération du pouls (proxy de micro-éveil). Retourne le nombre marqué."""
     if pulse_grid is None or np.all(np.isnan(pulse_grid)):
         return 0
     surges = 0
@@ -234,6 +252,7 @@ def count_pulse_surges(
         pre = pre[~np.isnan(pre)]
         post = post[~np.isnan(post)]
         if pre.size and post.size and (np.max(post) - np.min(pre)) >= PULSE_SURGE_BPM:
+            ev.pulse_surge = True
             surges += 1
     return surges
 
@@ -271,6 +290,7 @@ def analyze(wf: Waveform, hz: float = RESAMPLE_HZ) -> AnalysisResult:
 
     longest = max((e.duration_s for e in events3), default=0.0)
     pulse_valid = pulse_g[~np.isnan(pulse_g)]
+    n_surges = mark_pulse_surges(t_grid, pulse_g, events3)
 
     return AnalysisResult(
         hours_valid=hours_valid,
@@ -288,7 +308,7 @@ def analyze(wf: Waveform, hz: float = RESAMPLE_HZ) -> AnalysisResult:
         n_events4=len(events4),
         longest_desat_s=longest,
         pulse_mean=float(np.mean(pulse_valid)) if pulse_valid.size else float("nan"),
-        pulse_surges=count_pulse_surges(t_grid, pulse_g, events3),
+        pulse_surges=n_surges,
         events3=events3,
         events4=events4,
         t_grid=t_grid,

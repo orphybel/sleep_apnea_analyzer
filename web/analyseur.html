@@ -28,6 +28,11 @@
   tr.risk{background:#ffebee}
   .foot{color:#999;font-size:.82em;margin-top:2em}
   .err{color:var(--red);font-weight:600}
+  .estimate{background:#e3f2fd;border:1px solid #90caf9;border-radius:10px;padding:18px 22px;margin:16px 0;text-align:center}
+  .estimate .est-lbl{font-size:.9em;color:#37474f;text-transform:uppercase;letter-spacing:.5px}
+  .estimate .est-val{font-size:2.6em;font-weight:800;color:#0d47a1;line-height:1.1;margin:4px 0}
+  .estimate .est-sub{font-size:1.05em;color:#333}
+  .estimate .est-note{font-size:.84em;color:#555;margin-top:8px;max-width:640px;margin:8px auto 0}
   #results{display:none}
 </style>
 </head>
@@ -153,13 +158,15 @@ function detectDesat(tg,sg,base,drop){
     events.push({start_s:tg[a],nadir_s:tg[ni],end_s:tg[b],baseline:base[a],nadir:sg[ni],
       duration_s:dur,drop:base[a]-sg[ni]});}
   return events;}
-function pulseSurges(tg,pg,events){
+function markPulseSurges(tg,pg,events){
+  // marque ev.pulse_surge et retourne le nombre d'événements corroborés par le pouls
   if(!pg||pg.every(x=>!isNum(x)))return 0;let s=0;
-  for(const ev of events){const i0=tg.findIndex(x=>x>=ev.nadir_s);
+  for(const ev of events){ev.pulse_surge=false;const i0=tg.findIndex(x=>x>=ev.nadir_s);
     if(i0<0)continue;const i1=tg.findIndex(x=>x>=ev.nadir_s+PULSE_SURGE_WINDOW_S);
     const pre=pg.slice(Math.max(0,i0-5),i0+1).filter(isNum);
     const post=pg.slice(i0,(i1<0?pg.length:i1)+1).filter(isNum);
-    if(pre.length&&post.length&&(Math.max(...post)-Math.min(...pre))>=PULSE_SURGE_BPM)s++;}
+    if(pre.length&&post.length&&(Math.max(...post)-Math.min(...pre))>=PULSE_SURGE_BPM){
+      ev.pulse_surge=true;s++;}}
   return s;}
 function severity(odi){return odi<5?'normal':odi<15?'léger':odi<30?'modéré':'sévère';}
 function timeBelow(sg,level){return sg.filter(x=>isNum(x)&&x<level).length;}
@@ -173,13 +180,15 @@ function analyze(wf){
   const odi3=hoursValid>0?ev3.length/hoursValid:0;
   const odi4=hoursValid>0?ev4.length/hoursValid:0;
   const pulseValid=pg.filter(isNum);
+  const nSurges=markPulseSurges(tg,pg,ev3);
   return {hoursValid,hoursTotal,
     spo2Mean:mean(validSpo2),spo2Min:validSpo2.length?Math.min(...validSpo2):NaN,
     t90:hoursValid>0?100*timeBelow(sg,T90_LEVEL)/(hoursValid*3600):0,
     t88:hoursValid>0?100*timeBelow(sg,T88_LEVEL)/(hoursValid*3600):0,
     odi3,odi4,n3:ev3.length,n4:ev4.length,
     longest:ev3.reduce((m,e)=>Math.max(m,e.duration_s),0),
-    pulseMean:mean(pulseValid),pulseSurges:pulseSurges(tg,pg,ev3),
+    pulseMean:mean(pulseValid),pulseSurges:nSurges,
+    apneesPossibles:ev3.length,apneesCorroborees:nSurges,apneesParHeure:odi3,
     ev3,ev4,tg,sg,pg,base,severity:severity(odi3)};}
 
 /* --------------------------- Parse Samsung ------------------------------ */
@@ -306,23 +315,34 @@ function showViatom(wf){
   const res=analyze(wf);const color=SEV_COLOR[res.severity];
   $('head').innerHTML=`<h2>Analyse — oxymètre Viatom</h2>
     <p>Début : <strong>${wf.start.toLocaleString('fr-FR')}</strong> · durée ${f(res.hoursTotal,' h')}
-    (dont ${f(res.hoursValid,' h')} exploitables)</p>`;
+    (dont ${f(res.hoursValid,' h')} exploitables)</p>
+    <div class="estimate">
+      <div class="est-lbl">Apnées / hypopnées possibles cette nuit (estimation)</div>
+      <div class="est-val">${res.apneesCorroborees} – ${res.apneesPossibles}</div>
+      <div class="est-sub">soit <strong>${f(res.apneesParHeure)} par heure</strong>
+        (sévérité estimée : <strong style="color:${color}">${res.severity}</strong>)</div>
+      <div class="est-note">Fourchette : de ${res.apneesCorroborees} événement(s)
+        <em>corroboré(s) par une accélération du pouls</em> (haute confiance) à
+        ${res.apneesPossibles} désaturation(s) d'oxygène ≥ 3 % au total. Ces événements
+        approchent l'IAH mais ne le remplacent pas.</div>
+    </div>`;
   $('cards').innerHTML=[
     card(`<span style="color:${color}">${res.severity.toUpperCase()}</span>`,'Sévérité estimée'),
-    card(f(res.odi3),'ODI-3 % (/h)'),card(f(res.odi4),'ODI-4 % (/h)'),
+    card(`${res.apneesCorroborees}–${res.apneesPossibles}`,'Apnées possibles (nuit)'),
+    card(f(res.apneesParHeure),'Apnées possibles / heure'),card(f(res.odi4),'ODI-4 % (/h)'),
     card(f(res.spo2Min,' %',0),'SpO₂ minimale'),card(f(res.spo2Mean,' %'),'SpO₂ moyenne'),
-    card(f(res.t90,' %'),'Temps < 90 %'),card(res.n3,'Désaturations ≥3 %'),
-    card(fmtDur(res.longest),'Plus longue désat.'),card(f(res.pulseMean,' bpm',0),'Pouls moyen'),
-    card(res.pulseSurges,'Accélérations pouls')].join('');
+    card(f(res.t90,' %'),'Temps < 90 %'),card(res.pulseSurges,'Corroborées par le pouls'),
+    card(fmtDur(res.longest),'Plus longue désat.'),card(f(res.pulseMean,' bpm',0),'Pouls moyen')].join('');
   const charts=$('charts');charts.innerHTML='<h2>Courbe de la nuit</h2>';
   charts.appendChild(chartSpo2(res));const cp=chartPulse(res);if(cp)charts.appendChild(cp);
   // top désaturations
   const top=res.ev3.slice().sort((a,b)=>b.drop-a.drop).slice(0,8);
   let rows='';for(const ev of top){const t=new Date(wf.start.getTime()+ev.nadir_s*1000);
     rows+=`<tr><td>${t.toLocaleTimeString('fr-FR')}</td><td>${ev.nadir.toFixed(0)} %</td>
-      <td>−${ev.drop.toFixed(0)} %</td><td>${fmtDur(ev.duration_s)}</td></tr>`;}
+      <td>−${ev.drop.toFixed(0)} %</td><td>${fmtDur(ev.duration_s)}</td>
+      <td>${ev.pulse_surge?'♥ oui':'—'}</td></tr>`;}
   $('tables').innerHTML=rows?`<h2>Principales désaturations</h2><table>
-    <tr><th>Heure (nadir)</th><th>SpO₂ min</th><th>Chute</th><th>Durée</th></tr>${rows}</table>`:'';
+    <tr><th>Heure (nadir)</th><th>SpO₂ min</th><th>Chute</th><th>Durée</th><th>Pouls ↑</th></tr>${rows}</table>`:'';
   reveal();}
 function showSamsung(nights){
   const tr=analyzeTrends(nights);

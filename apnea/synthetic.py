@@ -20,13 +20,15 @@ def make_night(
     baseline: float = 96.0,
     drop: float = 8.0,
     event_width_s: float = 24.0,
+    surge_fraction: float = 0.7,
     seed: int = 42,
     start: datetime | None = None,
 ) -> Waveform:
     """Crée une Waveform : SpO2 stable à `baseline` avec `n_events` creux en V.
 
-    Chaque creux descend de ~`drop` % sur ~`event_width_s` s, régulièrement espacé,
-    avec du pouls qui accélère juste après (micro-éveil).
+    Chaque creux descend de ~`drop` % sur ~`event_width_s` s, régulièrement espacé.
+    Une fraction `surge_fraction` des creux s'accompagne d'une accélération du pouls
+    (micro-éveil) — comme dans la réalité, tous les événements n'en provoquent pas.
     """
     rng = np.random.default_rng(seed)
     n = int(hours * 3600 / fs)
@@ -37,14 +39,15 @@ def make_night(
     if n_events > 0:
         centers = np.linspace(0.06, 0.94, n_events) * (n * fs)
         half = event_width_s / 2.0
-        for c in centers:
+        for k, c in enumerate(centers):
             idx = (t >= c - half) & (t <= c + half)
             # profil en V (triangulaire)
             local = 1.0 - np.abs(t[idx] - c) / half
             spo2[idx] -= drop * local
-            # accélération du pouls après le nadir
-            post = (t >= c) & (t <= c + 15)
-            pulse[post] += 10.0
+            # accélération du pouls après le nadir, pour une partie des événements
+            if (k / max(1, n_events)) < surge_fraction:
+                post = (t >= c) & (t <= c + 15)
+                pulse[post] += 10.0
 
     spo2 = np.clip(spo2, 50, 100)
     start = start or datetime(2026, 1, 1, 23, 0, 0)
