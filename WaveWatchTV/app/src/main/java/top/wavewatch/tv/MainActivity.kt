@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -33,7 +32,6 @@ class MainActivity : AppCompatActivity() {
     /** Open tabs. tabs[0] is the main window; extra tabs are pop-ups. */
     private val tabs = mutableListOf<WebView>()
     private lateinit var currentTab: WebView
-    private val keyboardBridge = KeyboardBridge()
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -99,7 +97,6 @@ class MainActivity : AppCompatActivity() {
         wv.isVerticalScrollBarEnabled = true
         wv.isHorizontalScrollBarEnabled = false
         wv.setBackgroundColor(0xFF000000.toInt())
-        wv.addJavascriptInterface(keyboardBridge, "AndroidKeyboard")
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
@@ -115,7 +112,6 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                view.evaluateJavascript(JS_KEYBOARD, null)
                 if (view === currentTab) root.resetCursor()
             }
         }
@@ -209,7 +205,6 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             tab.stopLoading()
             tab.loadUrl("about:blank")
-            tab.removeJavascriptInterface("AndroidKeyboard")
             tab.destroy()
         }
         setTopTab(tabs.last())
@@ -225,27 +220,6 @@ class MainActivity : AppCompatActivity() {
             }
             currentTab.canGoBack() -> currentTab.goBack()
             else -> confirmExit()
-        }
-    }
-
-    // ---------------------------------------------------------------------
-    // On-screen keyboard bridge
-    // ---------------------------------------------------------------------
-
-    inner class KeyboardBridge {
-        @JavascriptInterface
-        fun show() {
-            currentTab.post {
-                currentTab.requestFocus()
-                imm().showSoftInput(currentTab, InputMethodManager.SHOW_IMPLICIT)
-            }
-        }
-
-        @JavascriptInterface
-        fun hide() {
-            currentTab.post {
-                imm().hideSoftInputFromWindow(currentTab.windowToken, 0)
-            }
         }
     }
 
@@ -486,30 +460,5 @@ class MainActivity : AppCompatActivity() {
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/124.0.0.0 Safari/537.36"
-
-        // Injected into every page: shows/hides the TV keyboard when an editable
-        // element gains or loses focus (WebView does not do this on its own).
-        private const val JS_KEYBOARD = """
-            (function(){
-              if (window.__wwKbd) return; window.__wwKbd = true;
-              function editable(el){
-                if(!el) return false;
-                var t=(el.tagName||'').toLowerCase();
-                if(t==='input'){
-                  var ty=(el.getAttribute('type')||'text').toLowerCase();
-                  return ['text','search','email','url','password','tel','number','']
-                    .indexOf(ty)>=0;
-                }
-                return t==='textarea' || el.isContentEditable===true;
-              }
-              document.addEventListener('focusin', function(e){
-                try{ if(editable(e.target)) AndroidKeyboard.show();
-                     else AndroidKeyboard.hide(); }catch(x){}
-              }, true);
-              document.addEventListener('focusout', function(e){
-                try{ AndroidKeyboard.hide(); }catch(x){}
-              }, true);
-            })();
-        """
     }
 }
