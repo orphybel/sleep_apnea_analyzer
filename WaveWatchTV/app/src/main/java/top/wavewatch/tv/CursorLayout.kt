@@ -35,8 +35,8 @@ class CursorLayout @JvmOverloads constructor(
     var webView: WebView? = null
     /** Invoked when the Menu key is pressed. */
     var onMenu: (() -> Unit)? = null
-    /** Invoked when Back is pressed and there is no page to go back to. */
-    var onExit: (() -> Unit)? = null
+    /** Invoked when Back is pressed; the activity decides history / tab / exit. */
+    var onBack: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val cursorSize = (48 * density).toInt()
@@ -151,10 +151,7 @@ class CursorLayout @JvmOverloads constructor(
             }
 
             KeyEvent.KEYCODE_BACK -> {
-                if (event.action == KeyEvent.ACTION_UP) {
-                    val wv = webView
-                    if (wv != null && wv.canGoBack()) wv.goBack() else onExit?.invoke()
-                }
+                if (event.action == KeyEvent.ACTION_UP) onBack?.invoke()
                 return true
             }
 

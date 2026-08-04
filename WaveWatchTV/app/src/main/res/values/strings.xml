@@ -2,7 +2,7 @@
     <string name="app_name">WaveWatch TV</string>
     <string name="home_url">https://wavewatch.top/</string>
 
-    <string name="hint_navigation">Flèches : curseur • OK : cliquer • OK maintenu ou Menu : options • Retour : page précédente</string>
+    <string name="hint_navigation">Flèches : curseur • OK : cliquer • OK maintenu ou Menu : options • Retour : fermer le pop-up / page précédente</string>
 
     <!-- Menu -->
     <string name="menu_title">Options</string>
@@ -12,6 +12,7 @@
     <string name="menu_set_default">Définir cette page par défaut</string>
     <string name="menu_home">Page par défaut</string>
     <string name="menu_reload">Recharger</string>
+    <string name="menu_close_tab">Fermer l\'onglet (pub / pop-up)</string>
     <string name="menu_toggle_desktop">Basculer vue bureau / mobile</string>
     <string name="menu_config_path">Emplacement du fichier de configuration</string>
     <string name="menu_exit">Quitter</string>
@@ -33,6 +34,8 @@
     <string name="toast_added">Site ajouté</string>
     <string name="toast_deleted">Site supprimé</string>
     <string name="toast_default_set">Page par défaut mise à jour</string>
+    <string name="toast_tab_opened">Onglet ouvert — appuyez sur Retour pour le fermer</string>
+    <string name="toast_no_tab">Aucun onglet à fermer</string>
     <string name="toast_desktop_on">Vue bureau activée</string>
     <string name="toast_desktop_off">Vue mobile activée</string>
     <string name="press_back_again">Appuyez à nouveau sur Retour pour quitter</string>

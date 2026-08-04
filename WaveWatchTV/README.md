@@ -33,6 +33,19 @@ le menu → **« Rechercher / saisir une adresse… »** : un champ avec clavier
 s'ouvre. Si vous tapez une adresse (`exemple.com`) elle est ouverte
 directement ; sinon le texte est recherché sur Google.
 
+## Pop-ups et onglets de publicité
+
+Certains sites (dont wavewatch) ouvrent des **pop-ups / nouveaux onglets** de
+pub qu'il faut fermer pour continuer. L'app les gère comme de vrais onglets
+superposés :
+
+- Le pop-up s'ouvre **par-dessus** la page courante.
+- Un appui sur **Retour** (ou menu → *Fermer l'onglet*) **ferme l'onglet** et
+  revient exactement sur la page d'origine, **avec son pop-up intact** — vous
+  pouvez donc enchaîner les clics et terminer la procédure.
+- La page d'accueil (premier onglet) n'est jamais fermée par Retour ; sur
+  celle-ci Retour recule dans l'historique, puis quitte l'app.
+
 ## Adresses configurables (fichier texte)
 
 L'app lit un fichier texte listant vos sites. Le site marqué d'une `*` est
