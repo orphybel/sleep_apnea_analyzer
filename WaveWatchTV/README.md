@@ -18,7 +18,60 @@ depuis un canapé.
 | OK maintenu **ou** Menu | Ouvrir les options (utile si la télécommande n'a pas de touche Menu) |
 | Retour | Page précédente (quitte l'app après la page d'accueil) |
 
-> Options : recharger, accueil, précédent/suivant, bascule vue bureau/mobile, quitter.
+> Menu (options) : rechercher / saisir une adresse, sites enregistrés, ajouter
+> la page courante, définir la page par défaut, recharger, vue bureau/mobile,
+> emplacement du fichier de configuration, quitter.
+
+## Clavier virtuel (recherche et connexion)
+
+Quand vous **cliquez sur un champ de saisie** d'un site (barre de recherche,
+identifiant, mot de passe) avec le curseur, le **clavier virtuel Android TV**
+s'affiche automatiquement — aucun clavier physique n'est nécessaire.
+
+Pour taper une adresse ou lancer une recherche sans passer par le site, ouvrez
+le menu → **« Rechercher / saisir une adresse… »** : un champ avec clavier
+s'ouvre. Si vous tapez une adresse (`exemple.com`) elle est ouverte
+directement ; sinon le texte est recherché sur Google.
+
+## Adresses configurables (fichier texte)
+
+L'app lit un fichier texte listant vos sites. Le site marqué d'une `*` est
+**ouvert automatiquement au démarrage**.
+
+- Emplacement du fichier (affiché dans le menu → *Emplacement du fichier de
+  configuration*) :
+
+  ```
+  /sdcard/Android/data/top.wavewatch.tv/files/sites.txt
+  ```
+
+- Format (une ligne par site) :
+
+  ```
+  # Le site marqué d'une * est ouvert au démarrage.
+  * WaveWatch | https://wavewatch.top/
+  YouTube | https://www.youtube.com/tv
+  Google | https://www.google.com/
+  ```
+
+### L'éditer depuis un PC Windows
+
+Le plus simple est `adb` (débogage activé sur la TV) :
+
+```bat
+adb connect IP_DE_LA_TV:5555
+adb pull /sdcard/Android/data/top.wavewatch.tv/files/sites.txt sites.txt
+:: éditez sites.txt dans le Bloc-notes, puis :
+adb push sites.txt /sdcard/Android/data/top.wavewatch.tv/files/sites.txt
+```
+
+Relancez ensuite l'application : elle s'ouvre sur l'adresse par défaut.
+
+### Ou directement sur la TV
+
+Sans PC, le menu permet aussi d'**ajouter la page courante** à la liste, de la
+**définir par défaut**, et de **gérer / supprimer** les sites — le fichier est
+mis à jour automatiquement.
 
 Le curseur s'estompe automatiquement après quelques secondes d'inactivité et
 réapparaît dès qu'on bouge, pour ne pas gêner la lecture vidéo.
