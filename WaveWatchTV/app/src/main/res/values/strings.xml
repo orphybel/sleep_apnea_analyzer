@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">WaveWatch TV</string>
+    <string name="home_url">https://wavewatch.top/</string>
+
+    <string name="hint_navigation">Flèches : curseur • OK : cliquer • OK maintenu ou Menu : options • Retour : page précédente</string>
+    <string name="menu_reload">Recharger</string>
+    <string name="menu_home">Accueil</string>
+    <string name="menu_back">Page précédente</string>
+    <string name="menu_forward">Page suivante</string>
+    <string name="menu_toggle_desktop">Basculer vue bureau / mobile</string>
+    <string name="menu_exit">Quitter</string>
+    <string name="menu_title">Options</string>
+
+    <string name="toast_no_history">Aucune page précédente</string>
+    <string name="toast_desktop_on">Vue bureau activée</string>
+    <string name="toast_desktop_off">Vue mobile activée</string>
+    <string name="press_back_again">Appuyez à nouveau sur Retour pour quitter</string>
+</resources>
