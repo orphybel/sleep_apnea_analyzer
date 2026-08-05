@@ -41,7 +41,7 @@ class SiteStore(private val context: Context) {
     // ═════════════════════════════════════════════════════════════════════
     private fun defaultSites(): List<Site> = listOf(
         Site("WaveWatch", defaultHome),
-        // Site("YouTube", "https://www.youtube.com/tv"),
+        Site("Movix", "https://movix.fun/"),
         // Site("Google", "https://www.google.com/"),
     )
     private val defaultStartIndex = 0
