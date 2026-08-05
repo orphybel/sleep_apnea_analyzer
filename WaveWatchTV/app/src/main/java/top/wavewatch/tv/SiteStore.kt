@@ -31,6 +31,28 @@ class SiteStore(private val context: Context) {
 
     private val defaultHome = context.getString(R.string.home_url)
 
+    // ═════════════════════════════════════════════════════════════════════
+    //  SITES PAR DÉFAUT — MODIFIEZ CETTE LISTE POUR AJOUTER VOS SITES
+    //
+    //  Ces sites sont intégrés à l'application : ils apparaissent dès la
+    //  première installation (avant même d'éditer le fichier sites.txt).
+    //  Ajoutez une ligne Site("Nom", "https://adresse") par site.
+    //  Le site à l'index DEFAULT_INDEX (0 = le premier) est ouvert au démarrage.
+    // ═════════════════════════════════════════════════════════════════════
+    private fun defaultSites(): List<Site> = listOf(
+        Site("WaveWatch", defaultHome),
+        // Site("YouTube", "https://www.youtube.com/tv"),
+        // Site("Google", "https://www.google.com/"),
+    )
+    private val defaultStartIndex = 0
+    // ═════════════════════════════════════════════════════════════════════
+
+    private fun seedDefaults() {
+        val seeded = defaultSites().ifEmpty { listOf(Site("WaveWatch", defaultHome)) }
+        sites = seeded
+        defaultIndex = defaultStartIndex.coerceIn(0, seeded.size - 1)
+    }
+
     var sites: List<Site> = emptyList()
         private set
     var defaultIndex: Int = 0
@@ -75,16 +97,12 @@ class SiteStore(private val context: Context) {
         }
 
         if (!target.exists()) {
-            sites = listOf(Site("WaveWatch", defaultHome))
-            defaultIndex = 0
+            seedDefaults()
             writeTemplate(target)
             return
         }
         parse(target.readText())
-        if (sites.isEmpty()) {
-            sites = listOf(Site("WaveWatch", defaultHome))
-            defaultIndex = 0
-        }
+        if (sites.isEmpty()) seedDefaults()
     }
 
     fun defaultUrl(): String =
@@ -123,8 +141,7 @@ class SiteStore(private val context: Context) {
         list.removeAt(index)
         sites = list
         if (list.isEmpty()) {
-            sites = listOf(Site("WaveWatch", defaultHome))
-            defaultIndex = 0
+            seedDefaults()
         } else if (defaultIndex >= list.size) {
             defaultIndex = 0
         }
@@ -183,7 +200,10 @@ class SiteStore(private val context: Context) {
         sb.appendLine("# YouTube | https://www.youtube.com/tv")
         sb.appendLine("# Google | https://www.google.com/")
         sb.appendLine()
-        sb.appendLine("* WaveWatch | $defaultHome")
+        sites.forEachIndexed { i, s ->
+            val prefix = if (i == defaultIndex) "* " else ""
+            sb.appendLine("$prefix${s.name} | ${s.url}")
+        }
         runCatching {
             target.parentFile?.mkdirs()
             target.writeText(sb.toString())

@@ -87,6 +87,25 @@ adb push sites.txt /sdcard/Documents/watch/sites.txt
 
 Relancez ensuite l'application : elle s'ouvre sur l'adresse par défaut.
 
+### Ou dans le code, avant de compiler
+
+Pour intégrer des sites **dès l'installation** (sans éditer `sites.txt`),
+modifiez la liste `defaultSites()` dans
+[`app/src/main/java/top/wavewatch/tv/SiteStore.kt`](app/src/main/java/top/wavewatch/tv/SiteStore.kt) :
+
+```kotlin
+private fun defaultSites(): List<Site> = listOf(
+    Site("WaveWatch", defaultHome),
+    Site("YouTube", "https://www.youtube.com/tv"),
+    Site("Google", "https://www.google.com/"),
+)
+private val defaultStartIndex = 0   // index du site ouvert au démarrage
+```
+
+Ces sites sont écrits dans `sites.txt` à la première ouverture. Note : si le
+fichier `sites.txt` existe déjà sur l'appareil, il a la priorité — supprimez-le
+(ou réinstallez) pour reprendre la liste du code.
+
 ### Ou directement sur la TV
 
 Sans PC, le menu permet aussi d'**ajouter la page courante** à la liste, de la
