@@ -1,9 +1,14 @@
 package top.wavewatch.tv
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Message
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -49,7 +54,9 @@ class MainActivity : AppCompatActivity() {
         videoContainer = findViewById(R.id.videoContainer)
         hintBar = findViewById(R.id.hintBar)
 
-        siteStore = SiteStore(this).apply { load() }
+        siteStore = SiteStore(this)
+        ensureStorageAccess()
+        siteStore.load()
 
         val main: WebView = findViewById(R.id.webView)
         configureWebView(main)
@@ -241,6 +248,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.menu_close_tab),
             getString(R.string.menu_toggle_desktop),
             getString(R.string.menu_config_path),
+            getString(R.string.menu_grant_files),
             getString(R.string.menu_exit)
         ).toTypedArray()
 
@@ -257,7 +265,8 @@ class MainActivity : AppCompatActivity() {
                     6 -> if (!closeTab(currentTab)) toast(getString(R.string.toast_no_tab))
                     7 -> toggleDesktopMode()
                     8 -> showConfigPath()
-                    9 -> finish()
+                    9 -> ensureStorageAccess(force = true)
+                    10 -> finish()
                 }
                 dialog.dismiss()
             }
@@ -408,6 +417,79 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Storage access for the public Documents/watch config folder
+    // ---------------------------------------------------------------------
+
+    private fun hasStorageAccess(): Boolean = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+            Environment.isExternalStorageManager()
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+            checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        else -> true
+    }
+
+    /**
+     * Asks for access to the public Documents folder. Automatically prompts only
+     * once (so the app never keeps jumping to Settings on launch); the menu can
+     * force the prompt again at any time.
+     */
+    private fun ensureStorageAccess(force: Boolean = false) {
+        if (hasStorageAccess()) {
+            if (force) reloadConfig()
+            return
+        }
+        if (!force) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_PROMPTED, false)) return
+            prefs.edit().putBoolean(KEY_PROMPTED, true).apply()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            requestAllFilesAccess()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(
+                arrayOf(
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQ_STORAGE
+            )
+        }
+    }
+
+    private fun requestAllFilesAccess() {
+        toast(getString(R.string.toast_grant_files))
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
+    }
+
+    private fun reloadConfig() {
+        siteStore.load()
+        toast(getString(R.string.toast_access_ok, siteStore.configPath))
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_STORAGE) siteStore.load()
+    }
+
     private fun showHint() {
         hintBar.animate().cancel()
         hintBar.alpha = 1f
@@ -433,6 +515,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         tabs.forEach { it.onResume() }
         root.requestFocus()
+        // Pick up config that may now live in Documents/watch after granting
+        // access, or that was edited externally while we were backgrounded.
+        siteStore.load()
     }
 
     override fun onDestroy() {
@@ -456,6 +541,9 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val MAX_TABS = 6
+        private const val REQ_STORAGE = 101
+        private const val PREFS = "wavewatch_tv"
+        private const val KEY_PROMPTED = "storage_prompted"
 
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +

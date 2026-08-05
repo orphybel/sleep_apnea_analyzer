@@ -15,6 +15,7 @@
     <string name="menu_close_tab">Fermer l\'onglet (pub / pop-up)</string>
     <string name="menu_toggle_desktop">Basculer vue bureau / mobile</string>
     <string name="menu_config_path">Emplacement du fichier de configuration</string>
+    <string name="menu_grant_files">Autoriser l\'accès aux fichiers (Documents)</string>
     <string name="menu_exit">Quitter</string>
 
     <!-- Manage sites -->
@@ -36,8 +37,10 @@
     <string name="toast_default_set">Page par défaut mise à jour</string>
     <string name="toast_tab_opened">Onglet ouvert — appuyez sur Retour pour le fermer</string>
     <string name="toast_no_tab">Aucun onglet à fermer</string>
+    <string name="toast_grant_files">Autorisez « Accès à tous les fichiers » pour WaveWatch TV, puis revenez</string>
+    <string name="toast_access_ok">Fichier de configuration : %1$s</string>
     <string name="toast_desktop_on">Vue bureau activée</string>
     <string name="toast_desktop_off">Vue mobile activée</string>
     <string name="press_back_again">Appuyez à nouveau sur Retour pour quitter</string>
-    <string name="config_path_message">Modifiez ce fichier texte depuis un PC (par ex. via adb), puis relancez l\'application :\n\n%1$s\n\nUne ligne par site :  Nom | https://adresse\nLe site marqué d\'une * est ouvert au démarrage.</string>
+    <string name="config_path_message">Modifiez ce fichier texte depuis un PC ou un explorateur de fichiers, puis relancez l\'application :\n\n%1$s\n\nUne ligne par site :  Nom | https://adresse\nLe site marqué d\'une * est ouvert au démarrage.\n\nSi le chemin n\'est pas dans Documents, utilisez « Autoriser l\'accès aux fichiers » dans le menu.</string>
 </resources>

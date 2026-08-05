@@ -1,6 +1,8 @@
 package top.wavewatch.tv
 
 import android.content.Context
+import android.os.Build
+import android.os.Environment
 import java.io.File
 
 /** A named web address shown in the site list. */
@@ -8,44 +10,77 @@ data class Site(val name: String, val url: String)
 
 /**
  * Reads and writes the user-editable list of sites from a plain text file so it
- * can be configured from a PC (e.g. `adb push sites.txt ...`) as well as from
- * inside the app.
+ * can be configured from a PC or a file manager as well as from inside the app.
+ *
+ * Preferred location (public, easy to reach from a PC / file manager):
+ *
+ *     /sdcard/Documents/watch/sites.txt
+ *
+ * Writing there needs the "all files access" permission on Android 11+. When it
+ * is not granted, the store transparently falls back to the app-specific
+ * directory so the app keeps working; once access is granted the file moves to
+ * Documents/watch (existing content is migrated).
  *
  * File format (one entry per line):
  *
  *     # comment lines start with '#'
  *     * WaveWatch | https://wavewatch.top/
  *     YouTube | https://www.youtube.com/tv
- *
- * A leading `*` marks the site opened when the app starts. The part before `|`
- * is the display name; the part after is the URL. If there is no `|`, the whole
- * line is treated as the URL and the host name is used as the display name.
  */
-class SiteStore(context: Context) {
+class SiteStore(private val context: Context) {
 
     private val defaultHome = context.getString(R.string.home_url)
-
-    // App-specific external dir: no runtime permission needed and reachable from
-    // a PC at /sdcard/Android/data/<package>/files/sites.txt (e.g. via adb push).
-    private val dir: File = context.getExternalFilesDir(null) ?: context.filesDir
-    private val file = File(dir, "sites.txt")
 
     var sites: List<Site> = emptyList()
         private set
     var defaultIndex: Int = 0
         private set
 
-    val configPath: String get() = file.absolutePath
+    /** The file the store is currently using (public Documents when possible). */
+    val configFile: File get() = File(currentDir(), FILE_NAME)
+    val configPath: String get() = configFile.absolutePath
 
-    /** Loads the file, creating a starter template the first time. */
+    /** True when the public Documents/watch location is usable right now. */
+    fun usingPublicLocation(): Boolean = canUse(publicDir())
+
+    private fun publicDir(): File =
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "watch")
+
+    private fun fallbackDir(): File = context.getExternalFilesDir(null) ?: context.filesDir
+
+    private fun currentDir(): File = if (canUse(publicDir())) publicDir() else fallbackDir()
+
+    private fun canUse(dir: File): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !Environment.isExternalStorageManager()
+        ) {
+            false
+        } else {
+            dir.mkdirs()
+            dir.isDirectory && dir.canWrite()
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Loads the file, migrating from the fallback and creating a template if needed. */
     fun load() {
-        if (!file.exists()) {
+        val target = configFile
+
+        // If the public location just became writable, migrate any existing
+        // config from the app-specific fallback so nothing is lost.
+        if (target.parentFile == publicDir() && !target.exists()) {
+            val old = File(fallbackDir(), FILE_NAME)
+            if (old.exists()) runCatching { old.copyTo(target, overwrite = false) }
+        }
+
+        if (!target.exists()) {
             sites = listOf(Site("WaveWatch", defaultHome))
             defaultIndex = 0
-            writeTemplate()
+            writeTemplate(target)
             return
         }
-        parse(file.readText())
+        parse(target.readText())
         if (sites.isEmpty()) {
             sites = listOf(Site("WaveWatch", defaultHome))
             defaultIndex = 0
@@ -55,7 +90,6 @@ class SiteStore(context: Context) {
     fun defaultUrl(): String =
         sites.getOrNull(defaultIndex)?.url ?: sites.firstOrNull()?.url ?: defaultHome
 
-    /** Adds (or updates) a site and optionally makes it the default, then saves. */
     fun addOrUpdate(name: String, url: String, makeDefault: Boolean) {
         val cleanName = name.trim().ifEmpty { hostOf(url) }
         val list = sites.toMutableList()
@@ -73,7 +107,6 @@ class SiteStore(context: Context) {
         save()
     }
 
-    /** Marks the site with the given URL as default (adding it if absent). */
     fun setDefaultByUrl(url: String) {
         val idx = sites.indexOfFirst { it.url.equals(url, ignoreCase = true) }
         if (idx >= 0) {
@@ -129,27 +162,22 @@ class SiteStore(context: Context) {
 
     fun save() {
         val sb = StringBuilder()
-        sb.appendLine("# WaveWatch TV - liste des sites")
-        sb.appendLine("# Une ligne par site :  Nom | https://adresse")
-        sb.appendLine("# Le site marque d'une * est ouvert au demarrage.")
-        sb.appendLine("# Modifiez ce fichier depuis un PC puis relancez l'application.")
+        appendHeader(sb)
         sb.appendLine()
         sites.forEachIndexed { i, s ->
             val prefix = if (i == defaultIndex) "* " else ""
             sb.appendLine("$prefix${s.name} | ${s.url}")
         }
+        val target = configFile
         runCatching {
-            dir.mkdirs()
-            file.writeText(sb.toString())
+            target.parentFile?.mkdirs()
+            target.writeText(sb.toString())
         }
     }
 
-    private fun writeTemplate() {
+    private fun writeTemplate(target: File) {
         val sb = StringBuilder()
-        sb.appendLine("# WaveWatch TV - liste des sites")
-        sb.appendLine("# Une ligne par site :  Nom | https://adresse")
-        sb.appendLine("# Le site marque d'une * est ouvert au demarrage.")
-        sb.appendLine("# Modifiez ce fichier depuis un PC puis relancez l'application.")
+        appendHeader(sb)
         sb.appendLine("#")
         sb.appendLine("# Exemples (retirez le # pour activer) :")
         sb.appendLine("# YouTube | https://www.youtube.com/tv")
@@ -157,12 +185,21 @@ class SiteStore(context: Context) {
         sb.appendLine()
         sb.appendLine("* WaveWatch | $defaultHome")
         runCatching {
-            dir.mkdirs()
-            file.writeText(sb.toString())
+            target.parentFile?.mkdirs()
+            target.writeText(sb.toString())
         }
     }
 
+    private fun appendHeader(sb: StringBuilder) {
+        sb.appendLine("# WaveWatch TV - liste des sites")
+        sb.appendLine("# Une ligne par site :  Nom | https://adresse")
+        sb.appendLine("# Le site marque d'une * est ouvert au demarrage.")
+        sb.appendLine("# Modifiez ce fichier depuis un PC puis relancez l'application.")
+    }
+
     companion object {
+        private const val FILE_NAME = "sites.txt"
+
         /** Ensures a scheme so bare domains like "example.com" become valid URLs. */
         fun normalize(input: String): String {
             val s = input.trim()

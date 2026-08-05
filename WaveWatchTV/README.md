@@ -55,8 +55,15 @@ L'app lit un fichier texte listant vos sites. Le site marqué d'une `*` est
   configuration*) :
 
   ```
-  /sdcard/Android/data/top.wavewatch.tv/files/sites.txt
+  /sdcard/Documents/watch/sites.txt
   ```
+
+  Ce dossier public est accessible depuis un explorateur de fichiers ou un PC.
+  La **première fois**, l'app demande l'autorisation « Accès à tous les
+  fichiers » (nécessaire sur Android 11+ pour écrire dans Documents) ; vous
+  pouvez aussi la (ré)activer via le menu → *Autoriser l'accès aux fichiers*.
+  Sans cette autorisation, l'app se rabat sur un dossier privé et le menu
+  *Emplacement du fichier de configuration* indique le chemin réellement utilisé.
 
 - Format (une ligne par site) :
 
@@ -73,9 +80,9 @@ Le plus simple est `adb` (débogage activé sur la TV) :
 
 ```bat
 adb connect IP_DE_LA_TV:5555
-adb pull /sdcard/Android/data/top.wavewatch.tv/files/sites.txt sites.txt
+adb pull /sdcard/Documents/watch/sites.txt sites.txt
 :: éditez sites.txt dans le Bloc-notes, puis :
-adb push sites.txt /sdcard/Android/data/top.wavewatch.tv/files/sites.txt
+adb push sites.txt /sdcard/Documents/watch/sites.txt
 ```
 
 Relancez ensuite l'application : elle s'ouvre sur l'adresse par défaut.

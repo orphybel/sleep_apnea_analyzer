@@ -61,10 +61,10 @@ class CursorLayout @JvmOverloads constructor(
     private var longPressHandled = false
     private val longPressMs = 500L
 
-    private val baseSpeed = 600f * density      // px per second at press start
-    private val maxSpeed = 2600f * density      // px per second when fully ramped
-    private val rampMillis = 900f               // time to reach max speed
-    private val accelInterpolator = AccelerateInterpolator(1.4f)
+    private val baseSpeed = 300f * density       // px per second at press start (fine)
+    private val maxSpeed = 2400f * density       // px per second when fully ramped
+    private val rampMillis = 1200f               // time to reach max speed
+    private val accelInterpolator = AccelerateInterpolator(2.2f)
 
     private val idleHideMs = 3500L
     private val hideRunnable = Runnable { fadeCursor(false) }
